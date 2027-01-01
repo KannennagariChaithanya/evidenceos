@@ -108,6 +108,22 @@ class Store:
         r = self.conn.execute("SELECT payload FROM traces WHERE id=?", (tid,)).fetchone()
         return json.loads(r[0]) if r else None
 
+    def list_traces(self, limit: int = 20) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT id, query, payload, created_at FROM traces ORDER BY created_at DESC LIMIT ?",
+            (max(1, min(limit, 100)),)).fetchall()
+        out = []
+        for tid, query, payload, created_at in rows:
+            try:
+                p = json.loads(payload)
+            except Exception:
+                p = {}
+            out.append({"id": tid, "query": query, "created_at": created_at,
+                        "strategy": p.get("strategy", ""), "abstained": bool(p.get("abstained")),
+                        "retries": p.get("retries", 0),
+                        "steps": len(p.get("trace") or [])})
+        return out
+
     def save_contradictions(self, reports: list) -> str:
         cid = uuid.uuid4().hex[:16]
         with self._lock:

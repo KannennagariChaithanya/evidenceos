@@ -191,3 +191,23 @@ def test_api_flow(tmp_path, monkeypatch):
     assert docs
     v = client.get("/documents/remote_work_policy.md/versions", headers=reader)
     assert v.status_code == 200 and len(v.json()) == 3
+
+def test_traces_list_and_chunk_counts(tmp_path):
+    import evidenceos.api as api
+    api.store = Store(str(tmp_path / "api2.db"))
+    api.engine = RetrievalEngine(api.store)
+    api.agents = Agents(api.engine, api.store)
+    from fastapi.testclient import TestClient
+    client = TestClient(api.app)
+    admin = {"X-API-Key": "dev-admin-key"}; reader = {"X-API-Key": "dev-reader-key"}
+    assert client.get("/traces").status_code == 401
+    assert client.post("/seed", headers=admin).status_code == 200
+    docs = client.get("/documents", headers=reader).json()
+    assert docs and all("chunk_count" in d for d in docs)
+    assert sum(d["chunk_count"] for d in docs) > 0
+    r = client.post("/query", json={"query": "What is the latest remote work policy?"},
+                    headers=reader)
+    assert r.status_code == 200
+    traces = client.get("/traces", headers=reader).json()["traces"]
+    assert traces and traces[0]["query"].startswith("What is the latest")
+    assert traces[0]["steps"] > 0 and "strategy" in traces[0]

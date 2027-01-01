@@ -43,13 +43,51 @@ flowchart LR
 
 ## Quick start
 
+### One click
+
+- **Windows:** double-click **`run_windows.bat`** (creates the venv, installs
+  dependencies, seeds the sample corpus, starts API + interface).
+- **Linux / macOS:** `./run_linux.sh`
+
+Then open the interface at <http://localhost:8501> (API docs at
+<http://localhost:8000/docs>).
+
+### Windows (manual, PowerShell)
+
+Install Python 3.10+ from <https://www.python.org/downloads/> and tick
+**"Add python.exe to PATH"**. Then, inside the project folder, run these
+**one command at a time** (old PowerShell does not support `&&`, and Windows
+uses `.venv\Scripts\`, not `.venv/bin/`):
+
+```powershell
+py -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python -m evidenceos.cli seed
+python -m evidenceos.cli serve
+```
+
+Leave that window running, open a **second** PowerShell window in the same
+folder, and start the interface:
+
+```powershell
+.venv\Scripts\activate
+streamlit run frontend\streamlit_app.py
+```
+
+Open <http://localhost:8501>. In **Intelligent Chat**, try
+"What is the latest remote work policy?" — greetings like "hi" get a friendly
+intro; document questions get cited, verified answers or an honest abstention.
+
+### Linux / macOS (manual)
+
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m evidenceos.cli seed     # load sample corpus (13 docs, 75 chunks)
 .venv/bin/python -m evidenceos.cli demo     # 5 demo scenarios
 .venv/bin/python -m evidenceos.cli serve    # API on :8000, docs at /docs
 .venv/bin/streamlit run frontend/streamlit_app.py
-.venv/bin/python -m pytest tests -q         # 22 tests
+.venv/bin/python -m pytest tests -q         # 23 tests
 .venv/bin/python -m evidenceos.cli eval     # 200-question benchmark, 5 systems compared
 ```
 
@@ -74,7 +112,7 @@ Default dev keys: `dev-admin-key` (admin), `dev-reader-key` (reader) — overrid
 `GET /documents/{filename}/versions` · `GET /documents/{filename}/diff?v_from=&v_to=` ·
 `POST /query` · `POST /retrieval/inspect` · `POST /citations/verify` ·
 `GET /contradictions` · `POST /evaluation/run` · `GET /evaluation/latest` ·
-`POST /seed` · `GET /traces/{id}` — interactive docs at `/docs`.
+`POST /seed` · `GET /traces` · `GET /traces/{id}` — interactive docs at `/docs`.
 
 ## Evaluation (actual run, 200 questions)
 
@@ -96,8 +134,8 @@ facts with paraphrase templates; ground truth = expected evidence passage.
 ```
 evidenceos/   config, models, store (SQLite), ingestion, chunking, retrieval,
               graph, verification, temporal, agents, evaluation, adapters, api, cli
-frontend/     Streamlit UI (10 pages, API-backed)
-tests/        22 pytest tests
+frontend/     Streamlit UI (10 pages, dark premium theme, chat + citation cards)
+tests/        23 pytest tests
 data/         sample corpus (multi-version policies + contradictions)
 docs/         ARCHITECTURE.md, EVALUATION.md, evaluation_report.json
 migrations/   migration notes (Alembic path for Postgres)

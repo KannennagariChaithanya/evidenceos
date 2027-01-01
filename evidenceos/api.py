@@ -85,7 +85,11 @@ async def upload(file: UploadFile = File(...), effective_date: str = Form(defaul
 @app.get("/documents")
 def list_documents(x_api_key: str = Header(default="")):
     auth(x_api_key)
-    return [d.to_dict() for d in store.list_documents()]
+    counts: dict[str, int] = {}
+    for c in store.all_chunks():
+        counts[c.document_id] = counts.get(c.document_id, 0) + 1
+    return [{**d.to_dict(), "chunk_count": counts.get(d.id, 0)}
+            for d in store.list_documents()]
 
 @app.delete("/documents/{doc_id}")
 def delete_document(doc_id: str, x_api_key: str = Header(default="")):
@@ -170,6 +174,11 @@ def seed(x_api_key: str = Header(default="")):
     engine.refresh(); store.audit("seed", role, "")
     return {"seeded": len(results), "documents": len(store.list_documents()),
             "chunks": len(engine.chunks)}
+
+@app.get("/traces")
+def traces(limit: int = 20, x_api_key: str = Header(default="")):
+    auth(x_api_key)
+    return {"traces": store.list_traces(limit)}
 
 @app.get("/traces/{trace_id}")
 def trace(trace_id: str, x_api_key: str = Header(default="")):
