@@ -108,8 +108,35 @@ code,pre{font-family:'JetBrains Mono',monospace !important;}
 .stButton>button[kind="secondary"]{background:var(--panel2);color:var(--text);}
 div[data-testid="stChatMessage"]{background:var(--panel);border:1px solid var(--border);
   border-radius:16px;padding:.4rem .6rem;}
-div[data-testid="stChatInput"] textarea{background:#0d1430;color:var(--text);
-  border:1px solid var(--border);border-radius:14px;}
+/* ChatGPT-style pill search bar with + upload in the corner */
+div[data-testid="stChatInput"]{background:transparent;border:none;}
+div[data-testid="stChatInput"]>div{background:linear-gradient(160deg,#121a3a,#0d1430);
+  border:1px solid rgba(148,163,255,.35);border-radius:28px;
+  box-shadow:0 14px 40px rgba(0,0,0,.45),0 0 0 1px rgba(109,124,255,.08),
+  0 0 28px rgba(109,124,255,.14);padding:.35rem .45rem;}
+div[data-testid="stChatInput"]>div:focus-within{border-color:var(--accent2);
+  box-shadow:0 14px 40px rgba(0,0,0,.45),0 0 0 3px rgba(34,211,238,.22);}
+div[data-testid="stChatInput"] textarea{background:transparent !important;
+  color:var(--text);border:none !important;box-shadow:none !important;
+  font-size:1rem;padding:.55rem .4rem;}
+div[data-testid="stChatInput"] textarea::placeholder{color:var(--muted);}
+button[data-testid="stChatInputFileUploadButton"]{width:38px;height:38px;
+  min-width:38px;border-radius:50% !important;align-self:flex-end;
+  background:linear-gradient(135deg,var(--accent),var(--accent2)) !important;
+  color:#fff !important;border:none !important;position:relative;
+  box-shadow:0 6px 18px rgba(109,124,255,.45);transition:all .15s ease;}
+button[data-testid="stChatInputFileUploadButton"]:hover{transform:scale(1.08);
+  box-shadow:0 8px 24px rgba(34,211,238,.55);}
+button[data-testid="stChatInputFileUploadButton"] svg{display:none;}
+button[data-testid="stChatInputFileUploadButton"]::after{content:"+";
+  font-size:1.55rem;font-weight:600;line-height:1;color:#fff;
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;}
+button[data-testid="stChatInputSubmitButton"]{width:38px;height:38px;border-radius:50% !important;
+  background:linear-gradient(135deg,var(--accent),var(--accent2)) !important;
+  color:#fff !important;border:none !important;align-self:flex-end;}
+div[data-testid="stChatInputFile"]{background:rgba(109,124,255,.16);
+  border:1px solid var(--border);border-radius:12px;color:var(--text);}
+.evo-attach-hint{color:var(--muted);font-size:.8rem;margin:.35rem .4rem 0;}
 .stTextInput input,.stNumberInput input,.stTextArea textarea,.stDateInput input{
   background:#0d1430 !important;color:var(--text) !important;
   border:1px solid var(--border) !important;border-radius:10px !important;}
@@ -446,13 +473,53 @@ GREETING_REPLY = (
     "I answer only from the documents in the knowledge base, verify every "
     "claim against its cited passage, flag contradictions between document "
     "versions, and abstain rather than guess when evidence is weak.\n\n"
-    "Try one of the suggested questions below, upload your own document in "
-    "**Document Management**, or ask me anything about the loaded policies."
+    "Try one of the suggested questions below, tap the **+** button in the "
+    "search bar to upload your own document, or ask me anything about the "
+    "loaded policies."
 )
 
+CHAT_FILE_TYPES = ["pdf", "docx", "xlsx", "csv", "txt", "md", "html", "htm",
+                   "png", "jpg", "jpeg"]
 
-def ask_question(question: str, as_of=None):
-    ss.chat.append({"role": "user", "content": question})
+
+def upload_chat_files(files):
+    """Index files attached via the + button; report each in chat."""
+    for f in files:
+        with st.spinner(f"Indexing {f.name}…"):
+            res = api("POST", "/documents/upload", timeout=180,
+                      files={"file": (f.name, f.getvalue())},
+                      data={"effective_date": "", "strategy": "recursive",
+                            "authority": 0.5})
+        if res.ok:
+            d = res.data or {}
+            if d.get("duplicate"):
+                msg = (f"**{f.name}** is already in the knowledge base "
+                       "(identical content — duplicate skipped). "
+                       "Ask me anything about it.")
+            else:
+                doc = d.get("document") or {}
+                msg = (f"Indexed **{f.name}** — {d.get('chunks', '?')} chunks, "
+                       f"version {doc.get('version', '?')}. "
+                       "Ask me anything about it.")
+            ss.chat.append({"role": "assistant", "content": msg})
+        elif res.error == "connection":
+            ss.chat.append({"role": "assistant", "content":
+                            "I can't reach the EVIDENCEOS API, so "
+                            f"**{f.name}** was not indexed. Start the backend "
+                            "and attach it again."})
+        elif res.status == 403:
+            ss.chat.append({"role": "assistant", "content":
+                            f"Uploading **{f.name}** needs the admin role — "
+                            "switch the API key to dev-admin-key in Settings."})
+        else:
+            ss.chat.append({"role": "assistant", "content":
+                            f"Could not index **{f.name}** "
+                            f"({res.status}): {res.error}"})
+
+
+def ask_question(question: str, as_of=None, append_user=True):
+    if append_user:
+        ss.chat.append({"role": "user", "content": question})
     if GREETING_RE.match(question):
         ss.chat.append({"role": "assistant", "content": GREETING_REPLY})
         return
@@ -494,7 +561,14 @@ def page_chat():
                 render_answer(msg["payload"])
             else:
                 st.markdown(msg["content"])
-    prompt = st.chat_input("Ask a question about your documents…")
+    st.markdown('<div class="evo-attach-hint">Tap <b>+</b> to attach a file '
+                '(PDF, DOCX, XLSX, CSV, TXT, MD, HTML, image) — it is indexed '
+                'instantly, then ask questions about it. Enter to send.</div>',
+                unsafe_allow_html=True)
+    prompt = st.chat_input("Ask anything about your documents…",
+                           accept_file="multiple",
+                           file_type=CHAT_FILE_TYPES,
+                           max_upload_size=25)
     pending = ss.pending_question
     if pending:
         ss.pending_question = None
@@ -504,7 +578,19 @@ def page_chat():
         ask_question(pending, as_of_val)
         st.rerun()
     if prompt:
-        ask_question(prompt, as_of.isoformat() if as_of else None)
+        text = (prompt.text or "").strip()
+        files = list(prompt.files or [])
+        if files:
+            names = ", ".join(f"**{f.name}**" for f in files)
+            ss.chat.append({"role": "user",
+                            "content": (text + "\n\n" if text else "")
+                                       + f"📎 Attached: {names}"})
+            upload_chat_files(files)
+            if text:
+                ask_question(text, as_of.isoformat() if as_of else None,
+                             append_user=False)
+        elif text:
+            ask_question(text, as_of.isoformat() if as_of else None)
         st.rerun()
 
 
