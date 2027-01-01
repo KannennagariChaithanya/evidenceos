@@ -1,0 +1,8 @@
+# Optional adapters — core runs without these
+langgraph
+sentence-transformers
+qdrant-client
+neo4j
+redis
+psycopg2-binary
+ragas

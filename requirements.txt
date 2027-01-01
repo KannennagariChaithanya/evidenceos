@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+pydantic
+python-multipart
+SQLAlchemy
+python-docx
+openpyxl
+PyMuPDF
+httpx
+requests
+streamlit
+pytest

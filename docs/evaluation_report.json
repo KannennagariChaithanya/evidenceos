@@ -1,0 +1,156 @@
+{
+  "benchmark_size": 200,
+  "categories": {
+    "factual": 90,
+    "temporal": 40,
+    "comparison": 15,
+    "contradiction": 15,
+    "multi_document": 15,
+    "unanswerable": 25
+  },
+  "systems": {
+    "basic_vector": {
+      "questions": 200,
+      "context_recall": 0.9543,
+      "context_precision": 0.1503,
+      "faithfulness_proxy": null,
+      "citation_accuracy": null,
+      "answer_contains_expected_rate": 0.9543,
+      "abstention_accuracy": 0,
+      "mean_latency_ms": 0.4265
+    },
+    "hybrid": {
+      "questions": 200,
+      "context_recall": 0.9714,
+      "context_precision": 0.1524,
+      "faithfulness_proxy": null,
+      "citation_accuracy": null,
+      "answer_contains_expected_rate": 0.9714,
+      "abstention_accuracy": 0,
+      "mean_latency_ms": 1.4636
+    },
+    "hybrid_rerank": {
+      "questions": 200,
+      "context_recall": 0.9886,
+      "context_precision": 0.1546,
+      "faithfulness_proxy": null,
+      "citation_accuracy": null,
+      "answer_contains_expected_rate": 0.9886,
+      "abstention_accuracy": 0,
+      "mean_latency_ms": 2.1058
+    },
+    "graph_augmented": {
+      "questions": 200,
+      "context_recall": 1.0,
+      "context_precision": 0.1533,
+      "faithfulness_proxy": null,
+      "citation_accuracy": null,
+      "answer_contains_expected_rate": 1.0,
+      "abstention_accuracy": 0,
+      "mean_latency_ms": 2.8528
+    },
+    "agentic": {
+      "questions": 200,
+      "context_recall": 1.0,
+      "context_precision": 0.156,
+      "faithfulness_proxy": 0.9429,
+      "citation_accuracy": 0.9429,
+      "answer_contains_expected_rate": 0.9143,
+      "abstention_accuracy": 0.8,
+      "mean_latency_ms": 17.622
+    }
+  },
+  "failures": [
+    {
+      "system": "basic_vector",
+      "question": "How did the monitor allowance change across Remote Work Policy versions?",
+      "expected": "400 dollars",
+      "category": "comparison"
+    },
+    {
+      "system": "basic_vector",
+      "question": "Is there a contradiction about password length between Security Policy and Security Handbook?",
+      "expected": "12 characters",
+      "category": "contradiction"
+    },
+    {
+      "system": "basic_vector",
+      "question": "How did the monitor allowance change across Remote Work Policy versions? Cite the source.",
+      "expected": "400 dollars",
+      "category": "comparison"
+    },
+    {
+      "system": "basic_vector",
+      "question": "Is there a contradiction about password length between Security Policy and Security Handbook? Cite the source.",
+      "expected": "12 characters",
+      "category": "contradiction"
+    },
+    {
+      "system": "basic_vector",
+      "question": "How did the monitor allowance change across Remote Work Policy versions? Include the document version.",
+      "expected": "400 dollars",
+      "category": "comparison"
+    },
+    {
+      "system": "basic_vector",
+      "question": "Is there a contradiction about password length between Security Policy and Security Handbook? Include the document version.",
+      "expected": "12 characters",
+      "category": "contradiction"
+    },
+    {
+      "system": "basic_vector",
+      "question": "According to company policy, is there a contradiction about password length between Security Policy and Security Handbook?",
+      "expected": "12 characters",
+      "category": "contradiction"
+    },
+    {
+      "system": "basic_vector",
+      "question": "According to company policy, is there a contradiction about password length between Security Policy and Security Handbook? Cite the source.",
+      "expected": "12 characters",
+      "category": "contradiction"
+    },
+    {
+      "system": "hybrid",
+      "question": "How did the monitor allowance change across Remote Work Policy versions?",
+      "expected": "400 dollars",
+      "category": "comparison"
+    },
+    {
+      "system": "hybrid",
+      "question": "How did the monitor allowance change across Remote Work Policy versions? Cite the source.",
+      "expected": "400 dollars",
+      "category": "comparison"
+    },
+    {
+      "system": "hybrid",
+      "question": "How did the monitor allowance change across Remote Work Policy versions? Include the document version.",
+      "expected": "400 dollars",
+      "category": "comparison"
+    },
+    {
+      "system": "hybrid",
+      "question": "According to company policy, is there a contradiction about password length between Security Policy and Security Handbook?",
+      "expected": "12 characters",
+      "category": "contradiction"
+    },
+    {
+      "system": "hybrid",
+      "question": "According to company policy, is there a contradiction about password length between Security Policy and Security Handbook? Cite the source.",
+      "expected": "12 characters",
+      "category": "contradiction"
+    },
+    {
+      "system": "hybrid_rerank",
+      "question": "According to company policy, is there a contradiction about password length between Security Policy and Security Handbook?",
+      "expected": "12 characters",
+      "category": "contradiction"
+    },
+    {
+      "system": "hybrid_rerank",
+      "question": "According to company policy, is there a contradiction about password length between Security Policy and Security Handbook? Cite the source.",
+      "expected": "12 characters",
+      "category": "contradiction"
+    }
+  ],
+  "notes": "Faithfulness = verified-claim ratio (proxy, not RAGAS). Retrieval-only systems cannot abstain, so abstention_accuracy=0 for them by construction. Benchmark generated from sample-corpus facts with paraphrase templates."
+}
