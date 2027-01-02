@@ -285,17 +285,25 @@ def adapter_rows(adapters: dict):
     """Clean component status — never a raw JSON dump."""
     if not adapters:
         return []
+    llm = adapters.get("llm") or {}
+    qdrant = adapters.get("qdrant") or {}
+    neo4j = adapters.get("neo4j") or {}
+    llm_label = (f"{llm.get('provider')}: {llm.get('model')}"
+                 if llm.get("configured") else "not configured — extractive fallback")
     return [
-        ("Embedder", esc(adapters.get("default_embedder", "—"))),
-        ("Vector store", esc(adapters.get("default_vector_store", "—"))),
-        ("Knowledge graph", esc(adapters.get("default_graph", "—"))),
-        ("Answer generation", esc(adapters.get("default_generation", "—"))),
-        ("LLM (OpenAI-compatible)",
-         pill(bool(adapters.get("llm_openai_compatible")))),
+        ("LLM generation", f"{esc(llm_label)} "
+         + pill(bool(llm.get("configured")), "Live", "Extractive")),
+        ("Embedder", f"{esc(adapters.get('default_embedder', '—'))} "
+         + pill(adapters.get("embedder") == "sentence-transformers",
+                "Neural", "Hashing")),
+        ("Vector store", f"{esc(adapters.get('default_vector_store', '—'))} "
+         + pill(bool(qdrant.get("connected")), "Qdrant live", "Local")),
+        ("Knowledge graph", f"{esc(adapters.get('default_graph', '—'))} "
+         + pill(bool(neo4j.get("connected")), "Neo4j live", "Local")),
         ("Sentence Transformers",
          pill(bool(adapters.get("sentence_transformers_installed")), "Installed")),
-        ("Qdrant", pill(bool(adapters.get("qdrant_configured")))),
-        ("Neo4j", pill(bool(adapters.get("neo4j_configured")))),
+        ("Qdrant configured", pill(bool(adapters.get("qdrant_configured")))),
+        ("Neo4j configured", pill(bool(adapters.get("neo4j_configured")))),
         ("LangGraph", pill(bool(adapters.get("langgraph_installed")), "Installed")),
     ]
 
@@ -369,6 +377,9 @@ def render_answer(payload: dict):
     badges += (badge("Abstained — insufficient evidence", "amber") if abstained
                else badge("Evidence-grounded", "green"))
     badges += badge(f"Retries: {payload.get('retries', 0)}")
+    gen = payload.get("generation_mode") or "extractive"
+    badges += badge(f"Generated: {gen}",
+                    "violet" if gen.startswith(("groq", "openai")) else "")
     if payload.get("as_of"):
         badges += badge(f"As of {payload['as_of']}", "violet")
     st.markdown(badges, unsafe_allow_html=True)
@@ -1104,9 +1115,10 @@ def page_settings():
                  ("Documents", esc(res.data.get("documents", 0))),
                  ("Chunks", esc(res.data.get("chunks", 0)))]
                 + adapter_rows(res.data.get("adapters") or {}))
-        st.caption("Optional adapters (Sentence Transformers, Qdrant, Neo4j, "
-                   "LangGraph, LLM) activate through environment variables — "
-                   "see .env.example. The local defaults need no external services.")
+        st.caption("Live adapters activate through environment variables on the "
+                   "backend: GROQ_API_KEY (LLM), EMBEDDER=sentence-transformers, "
+                   "QDRANT_URL, NEO4J_URI — see .env.example and the README. "
+                   "Without them, local extractive/hashing/in-memory defaults run.")
     else:
         show_error(res)
     st.markdown("### Run commands")

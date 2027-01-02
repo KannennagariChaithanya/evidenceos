@@ -1,8 +1,10 @@
-# Optional adapters — core runs without these
-langgraph
+# Optional live adapters — core runs without these.
+# Sentence Transformers pulls torch (CPU wheel recommended):
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
 sentence-transformers
 qdrant-client
 neo4j
+langgraph
 redis
 psycopg2-binary
 ragas

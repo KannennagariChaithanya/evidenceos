@@ -211,3 +211,110 @@ def test_traces_list_and_chunk_counts(tmp_path):
     traces = client.get("/traces", headers=reader).json()["traces"]
     assert traces and traces[0]["query"].startswith("What is the latest")
     assert traces[0]["steps"] > 0 and "strategy" in traces[0]
+
+# --- Groq LLM / embedder / adapter fallback --------------------------------
+def test_groq_llm_mocked(monkeypatch):
+    import json as _json
+    import evidenceos.adapters as adapters
+    monkeypatch.setattr(adapters.settings, "groq_api_key", "test-key-not-real")
+    monkeypatch.setattr(adapters.settings, "openai_api_key", "")
+    seen = {}
+    class FakeResp:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self):
+            return _json.dumps({"choices": [{"message": {"content":
+                "Employees receive 25 days of annual leave [Evidence 1]."}}]}).encode()
+    def fake_urlopen(req, timeout=60):
+        seen["url"] = req.full_url
+        seen["auth"] = req.headers.get("Authorization")
+        seen["payload"] = _json.loads(req.data)
+        return FakeResp()
+    monkeypatch.setattr(adapters.urllib.request, "urlopen", fake_urlopen)
+    out = adapters.llm_generate("annual leave days?",
+                                ["Employees receive 25 days of annual leave."])
+    assert out["mode"] == "groq:llama-3.3-70b-versatile"
+    assert "25 days" in out["text"]
+    assert seen["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert seen["payload"]["model"] == "llama-3.3-70b-versatile"
+    assert "ONLY" in seen["payload"]["messages"][0]["content"]
+
+def test_llm_no_key_and_error_fallback(monkeypatch):
+    import evidenceos.adapters as adapters
+    monkeypatch.setattr(adapters.settings, "groq_api_key", "")
+    monkeypatch.setattr(adapters.settings, "openai_api_key", "")
+    out = adapters.llm_generate("q?", ["evidence"])
+    assert out["text"] is None and out["mode"] == "extractive"
+    # configured but failing -> extractive fallback, error labelled, no fake text
+    monkeypatch.setattr(adapters.settings, "groq_api_key", "test-key-not-real")
+    def boom(req, timeout=60): raise OSError("network down")
+    monkeypatch.setattr(adapters.urllib.request, "urlopen", boom)
+    out = adapters.llm_generate("q?", ["evidence"])
+    assert out["text"] is None and out["mode"] == "extractive"
+    assert "groq" in out["error"]
+
+def test_llm_insufficient_evidence(monkeypatch):
+    import json as _json
+    import evidenceos.adapters as adapters
+    monkeypatch.setattr(adapters.settings, "groq_api_key", "test-key-not-real")
+    monkeypatch.setattr(adapters.settings, "openai_api_key", "")
+    class FakeResp:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self):
+            return _json.dumps({"choices": [{"message": {"content":
+                "INSUFFICIENT_EVIDENCE"}}]}).encode()
+    monkeypatch.setattr(adapters.urllib.request, "urlopen",
+                        lambda req, timeout=60: FakeResp())
+    out = adapters.llm_generate("ceo?", ["unrelated"])
+    assert out["text"] is None and "insufficient" in out["error"]
+
+def test_embedder_selection(monkeypatch):
+    import evidenceos.adapters as adapters
+    monkeypatch.setattr(adapters.settings, "embedder", "hashing")
+    emb = adapters.make_embedder()
+    assert emb.name == "hashing" and emb.embed("leave policy")
+    # sentence-transformers requested but package missing -> clear error
+    monkeypatch.setattr(adapters.settings, "embedder", "sentence-transformers")
+    import builtins
+    real_import = builtins.__import__
+    def fake_import(name, *a, **k):
+        if name == "sentence_transformers":
+            raise ImportError("nope")
+        return real_import(name, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    with pytest.raises(RuntimeError, match="sentence-transformers"):
+        adapters.make_embedder()
+
+def test_adapter_fallback_status(seeded, monkeypatch):
+    import evidenceos.adapters as adapters
+    store, engine, agents = seeded
+    status = adapters.adapter_status(engine.runtime_status())
+    assert status["vector_store"] in ("local", "qdrant")
+    assert status["graph_store"] in ("local", "neo4j")
+    assert "groq" in str(status["llm"]) or status["llm"]["configured"] is False
+    # generation mode is labelled on every answer
+    st = agents.run("How many days of annual leave do employees receive?",
+                    as_of="2026-07-01")
+    assert st.generation_mode  # extractive or groq:<model>, never blank
+
+def test_qdrant_store_inmemory():
+    pytest.importorskip("qdrant_client")
+    from qdrant_client import QdrantClient
+    from evidenceos.adapters import QdrantStore
+    from evidenceos.models import Chunk
+    from evidenceos.textutil import HashingEmbedder
+    qs = QdrantStore.__new__(QdrantStore)
+    qs.collection = "test_chunks"; qs.client = QdrantClient(":memory:"); qs.dim = None
+    emb = HashingEmbedder()
+    chunks = [Chunk(id="c1", document_id="d1", text="annual leave days policy",
+                    metadata={"filename": "a.md"}),
+              Chunk(id="c2", document_id="d1", text="password security characters",
+                    metadata={"filename": "b.md"})]
+    vecs = {c.id: emb.embed(c.text) for c in chunks}
+    assert qs.upsert_chunks(chunks, vecs) == 2
+    assert qs.health()["connected"] and qs.health()["points"] == 2
+    hits = qs.search(emb.embed("leave days"), top_k=2)
+    assert hits[0][0] == "c1"
+    qs.upsert_chunks(chunks, vecs)  # idempotent reindex
+    assert qs.health()["points"] == 2

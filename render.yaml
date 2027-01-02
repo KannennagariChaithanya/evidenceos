@@ -1,0 +1,16 @@
+# Render alternative deployment (single web service, Docker)
+services:
+  - type: web
+    name: evidenceos
+    runtime: docker
+    dockerfilePath: ./Dockerfile.hf
+    plan: free
+    envVars:
+      - key: PORT
+        value: "7860"
+      - key: GROQ_API_KEY
+        sync: false        # set in Render dashboard, never commit the key
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: EVIDENCEOS_API_KEYS
+        sync: false        # e.g. your-admin-key:admin,your-reader-key:reader

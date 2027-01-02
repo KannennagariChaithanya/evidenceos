@@ -60,7 +60,7 @@ class EvalIn(BaseModel):
 def health():
     return {"status": "ok", "documents": len(store.list_documents()),
             "chunks": len(engine.chunks), "graph": engine.graph.stats(),
-            "adapters": adapters.adapter_status()}
+            "adapters": adapters.adapter_status(engine.runtime_status())}
 
 @app.post("/documents/upload")
 async def upload(file: UploadFile = File(...), effective_date: str = Form(default=""),

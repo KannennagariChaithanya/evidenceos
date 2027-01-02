@@ -87,6 +87,7 @@ class AgentState:
     critic: dict = field(default_factory=dict)
     retries: int = 0
     failure_class: Optional[str] = None
+    generation_mode: str = "extractive"
     trace: list = field(default_factory=list)
     def log(self, agent: str, action: str, detail: Any = None, ms: float = 0.0):
         self.trace.append({"agent": agent, "action": action, "detail": detail, "duration_ms": round(ms, 2)})

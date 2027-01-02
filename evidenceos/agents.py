@@ -113,14 +113,15 @@ class Agents:
         if flagged:
             st.log("answer_generation", "prompt_injection_guard",
                    {"flagged_chunks": flagged, "action": "instruction-like lines stripped, treated as data"})
-        llm_text = adapters.llm_generate(st.query, [c for _, c in clean_evidence])
+        llm = adapters.llm_generate(st.query, [c for _, c in clean_evidence])
+        llm_text = llm["text"]
         claims: list[Claim] = []
         if llm_text:
             for s in sentences(llm_text):
                 cites = make_citations(s, st.evidence, docs)
                 claims.append(Claim(text=s, citations=cites,
                                     verified=any(c.verified for c in cites)))
-            mode = "llm+verification"
+            mode = llm["mode"]
         else:
             # extractive: best supporting sentences from evidence, verbatim
             scored = []
@@ -136,8 +137,9 @@ class Agents:
                 claims.append(Claim(text=s, citations=cites,
                                     verified=any(c.verified for c in cites)))
                 if len(claims) >= 4: break
-            mode = "extractive"
-        st.claims = claims
+            mode = "extractive" if not llm.get("error") or "no LLM" in llm["error"] \
+                else f"extractive (LLM fallback: {llm['error']})"
+        st.claims = claims; st.generation_mode = mode
         if claims:
             parts = []
             for i, c in enumerate(claims, 1):
@@ -199,6 +201,7 @@ class Agents:
             st.abstained = True
             st.answer = ("I don't have sufficient evidence in the knowledge base to answer this "
                          "reliably, so I'm abstaining rather than guessing.")
+            st.generation_mode = "abstained"
             st.log("self_correction", "abstain", {"failure_class": st.failure_class})
             self.critic(st)
             return st
@@ -228,5 +231,6 @@ def state_to_dict(st: AgentState, trace_id=None) -> dict:
         "evidence": [r.to_dict() for r in st.evidence],
         "verification": st.verification, "contradictions": st.contradictions,
         "critic": st.critic, "retries": st.retries, "failure_class": st.failure_class,
+        "generation_mode": st.generation_mode,
         "graph_context": st.graph_context, "trace": st.trace, "trace_id": trace_id,
     }

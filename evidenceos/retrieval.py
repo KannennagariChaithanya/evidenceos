@@ -2,7 +2,8 @@
 import math, re
 from collections import Counter, defaultdict
 from .models import Chunk, ScoredChunk
-from .textutil import HashingEmbedder, content_tokens, cosine, overlap_score
+from .textutil import content_tokens, cosine, overlap_score
+from . import adapters
 from .graph import KnowledgeGraph
 
 class BM25:
@@ -69,17 +70,77 @@ def select_strategy(query: str) -> dict:
     return {"name": "dense+bm25", "methods": ["dense", "bm25"], "temporal": False}
 
 class RetrievalEngine:
+    """Embedder / vector store / graph are env-selected with honest fallback:
+    EMBEDDER=sentence-transformers, QDRANT_URL, NEO4J_URI activate the live
+    adapters; any connection failure falls back to local and is recorded in
+    self.runtime_status (shown in /health and the UI) instead of crashing."""
     def __init__(self, store):
         self.store = store
-        self.embedder = HashingEmbedder()
+        self.embedder_error = None
+        try:
+            self.embedder = adapters.make_embedder()
+        except Exception as e:
+            from .textutil import HashingEmbedder
+            self.embedder = adapters.HashingEmbedderAdapter()
+            self.embedder_error = f"{type(e).__name__}: {e}"
+        self.qdrant = None; self.qdrant_error = None
+        self.neo4j = None; self.neo4j_error = None
         self.refresh()
 
     def refresh(self):
         self.chunks = [c for c in self.store.all_chunks() if not c.parent_id or True]
         self.bm25 = BM25(self.chunks)
-        self.vectors = {c.id: self.embedder.embed(c.text) for c in self.chunks}
+        texts = [c.text for c in self.chunks]
+        vecs = self.embedder.embed_many(texts) if texts else []
+        self.vectors = {c.id: v for c, v in zip(self.chunks, vecs)}
         self.graph = KnowledgeGraph().build(self.chunks)
         self.docs = {d.id: d for d in self.store.list_documents()}
+        self._sync_external()
+
+    def _sync_external(self):
+        # Qdrant (live vector store)
+        from .config import settings
+        if settings.qdrant_url and self.qdrant is None and not self.qdrant_error:
+            try:
+                self.qdrant = adapters.QdrantStore()
+            except Exception as e:
+                self.qdrant_error = f"{type(e).__name__}: {e}"
+        if self.qdrant is not None:
+            try:
+                self.qdrant.upsert_chunks(self.chunks, self.vectors)
+            except Exception as e:
+                self.qdrant_error = f"{type(e).__name__}: {e}"; self.qdrant = None
+        # Neo4j (live graph store)
+        if settings.neo4j_uri and self.neo4j is None and not self.neo4j_error:
+            try:
+                self.neo4j = adapters.Neo4jGraph()
+            except Exception as e:
+                self.neo4j_error = f"{type(e).__name__}: {e}"
+        if self.neo4j is not None:
+            try:
+                self.neo4j.sync(self.graph)
+            except Exception as e:
+                self.neo4j_error = f"{type(e).__name__}: {e}"; self.neo4j = None
+
+    def runtime_status(self) -> dict:
+        emb = getattr(self.embedder, "name", "hashing")
+        model = getattr(self.embedder, "model_name", "hashing-tf-512")
+        return {
+            "embedder": emb, "embedding_model": model,
+            "embedder_label": (f"sentence-transformers ({model})"
+                               if emb == "sentence-transformers"
+                               else "hashing-tf (local, deterministic)"),
+            "embedder_error": self.embedder_error,
+            "vector_store": "qdrant" if self.qdrant else "local",
+            "vector_label": ("Qdrant (live)" if self.qdrant
+                             else "local in-memory cosine"),
+            "qdrant": (self.qdrant.health() if self.qdrant
+                       else {"connected": False, "error": self.qdrant_error}),
+            "graph_store": "neo4j" if self.neo4j else "local",
+            "graph_label": "Neo4j (live)" if self.neo4j else "in-memory entity graph",
+            "neo4j": (self.neo4j.health() if self.neo4j
+                      else {"connected": False, "error": self.neo4j_error}),
+        }
 
     def _temporal_filter(self, chunks, as_of=None, latest_only=False):
         if as_of:
@@ -107,6 +168,16 @@ class RetrievalEngine:
     def dense(self, query, top_k=10, pool=None):
         qv = self.embedder.embed(query)
         pool = pool if pool is not None else self.chunks
+        if self.qdrant is not None:
+            try:
+                by_id = {c.id: c for c in pool}
+                hits = self.qdrant.search(qv, top_k=max(top_k * 4, top_k))
+                out = [ScoredChunk(by_id[cid], score, "dense-qdrant")
+                       for cid, score in hits if cid in by_id and score > 0]
+                if out:
+                    return out[:top_k]
+            except Exception as e:
+                self.qdrant_error = f"{type(e).__name__}: {e}"; self.qdrant = None
         scored = [ScoredChunk(c, cosine(qv, self.vectors[c.id]), "dense") for c in pool]
         return sorted([s for s in scored if s.score > 0], key=lambda x: -x.score)[:top_k]
 
@@ -116,7 +187,14 @@ class RetrievalEngine:
         return BM25(pool).search(query, top_k)
 
     def graph_search(self, query, top_k=10, pool=None):
-        scores = self.graph.chunk_ids_for_query(query)
+        scores = None
+        if self.neo4j is not None:
+            try:
+                scores = self.neo4j.chunk_ids_for_query(query)
+            except Exception as e:
+                self.neo4j_error = f"{type(e).__name__}: {e}"; self.neo4j = None
+        if not scores:
+            scores = self.graph.chunk_ids_for_query(query)
         by_id = {c.id: c for c in (pool if pool is not None else self.chunks)}
         out = [ScoredChunk(by_id[cid], s, "graph") for cid, s in scores.items() if cid in by_id]
         return sorted(out, key=lambda x: -x.score)[:top_k]

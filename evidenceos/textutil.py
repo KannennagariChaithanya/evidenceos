@@ -13,11 +13,26 @@ def sentences(text: str) -> list[str]:
     parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", text.replace("\n", " "))
     return [p.strip() for p in parts if len(p.strip()) > 15]
 
-def cosine(a: dict, b: dict) -> float:
+def cosine(a, b) -> float:
+    """Cosine for sparse dict vectors or dense list vectors."""
     if not a or not b: return 0.0
-    dot = sum(v * b.get(k, 0.0) for k, v in a.items())
-    na = math.sqrt(sum(v*v for v in a.values())); nb = math.sqrt(sum(v*v for v in b.values()))
+    if isinstance(a, dict) and isinstance(b, dict):
+        dot = sum(v * b.get(k, 0.0) for k, v in a.items())
+        na = math.sqrt(sum(v*v for v in a.values())); nb = math.sqrt(sum(v*v for v in b.values()))
+    else:
+        av = dense_vector(a); bv = dense_vector(b)
+        dot = sum(x*y for x, y in zip(av, bv))
+        na = math.sqrt(sum(x*x for x in av)); nb = math.sqrt(sum(y*y for y in bv))
     return dot / (na * nb) if na and nb else 0.0
+
+def dense_vector(vec, dim: int = 512) -> list:
+    """Convert sparse dict vector to dense list (for Qdrant); pass lists through."""
+    if isinstance(vec, dict):
+        out = [0.0] * dim
+        for k, v in vec.items():
+            if 0 <= int(k) < dim: out[int(k)] = float(v)
+        return out
+    return [float(x) for x in vec]
 
 class HashingEmbedder:
     """Deterministic local embeddings: hashed TF with sublinear scaling.
@@ -33,6 +48,7 @@ class HashingEmbedder:
             h = int(hashlib.md5(g.encode()).hexdigest()[:8], 16) % self.dim
             vec[h] = vec.get(h, 0.0) + 1.0
         return {k: 1 + math.log(v) for k, v in vec.items()}
+    def embed_many(self, texts): return [self.embed(t) for t in texts]
 
 def overlap_score(a: str, b: str) -> float:
     """Fraction of a's content tokens present in b (claim-support proxy)."""
